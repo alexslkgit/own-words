@@ -394,6 +394,21 @@ answer the card in his own words.
 `text` (default) · `scale` (a deck-declared scale, stored as the index of a label) ·
 `choice` (`options`, plus `many: true` for several) · `none`.
 
+**The line under the answer box** on a first open («nothing leaves here until you copy the
+form» on the left, «next up, question N» on the right) stands at opacity .25 in both themes, one
+inline style on the row: he dictates into the box, and full-ink text under it pulled his eye.
+
+**`none` still takes a comment.** A card with nothing to answer (an instruction, a plan, a
+topic to talk about) carries a small always-visible box labelled «Comment» at the foot of the
+card, in the quiet frame of the form's «anything else» box. The reader goes through the whole
+deck in one pass, writes a correction or a remark under any card, and the form carries them all
+back so the deck can be rewritten in bulk. What he types goes into the record's own `note` field
+(`store.setNote(id, text)`), never into `draft`: a comment is not an answer, so it passes no gate
+and does not count as «written» for the queue. It does make the card touched, draws the dot on
+its cell, and is printed in the form under its card as `Comment: …`. The box is deliberately not
+a `.field`: that is the class the page puts the cursor into on every card, and a cursor parked in
+a comment box would swallow the single-letter keys.
+
 ## What the browser keeps
 
 One `localStorage` key, one JSON object:
@@ -425,6 +440,7 @@ Per record:
 | `discuss` | dead: the old «discuss» flag, still read, never raised again |
 | `msgs[]` | his own messages, `{t, at}`; the assistant's half never travels here |
 | `told` | how he passed the gate: `"my"` or `"skip"` |
+| `note` | the comment on a card with reply `none`; absent on every record written before it, which reads as no comment |
 
 The sent form prints an unsent `draft` too, prefixed «(draft, not sent)»: a card he typed on and never passed through the gate is otherwise a «1 answer» line over nothing.
 | `sent` | the round in which this record was last included in a send |
@@ -541,17 +557,27 @@ store.inQueue(id, side)    // the whole of what «in the queue» means
 
 | the card carries | in the queue |
 |---|---|
-| a `side: "done"` mark | no, for good |
+| a `side: "done"` mark | no, for good: the cell greys and strikes through (`.shut`) |
 | a `side: "mine"` mark, nothing written | **no**, and hidden: the cell greys and strikes through |
 | a `side: "mine"` mark, something written | yes, and the sent form does not call it a reread |
 | `told === "skip"` with no answer | yes |
 | anything else | only if he has not touched it |
+
+**Every handled state has a cell state.** A card closed with × used to wear only the «touched»
+look, which on the light theme is a white cell beside a transparent one and read as no change
+at all. It now carries `.shut`, the same strike and fade as a hidden card, whatever «repeat
+everything» says, because closed stays closed. The two struck looks are told apart on hover: a
+cell with a mark carries the mark's own label as its `title`.
 
 **Hidden is derived, never stored.** `hidden = reread && !text.trim()`. Pressing ↻ always records
 the mark, so nothing he did is lost; what the empty field decides is only whether the card is
 being offered to him right now. The moment he types into it the card is back, with the mark still
 on the record, and «reread» over an answer he has already written is not printed in the sent
 form at all: he pressed it to read the reply first, not to say he failed the card.
+
+**The sent form says what the rail says.** Each touched card's line carries its mark and, when the
+card is hidden (a `side: "mine"` mark over nothing written, review off), the word for hidden
+beside it: `02 · … [reread · hidden]`. A comment follows on its own indented line.
 
 **«Repeat everything»** is one fixed-label toggle in the rail's footer, with the number of hidden
 cards beside it. On, every hidden card is back in the queue and every cell is normal again;
@@ -582,6 +608,23 @@ supports does not go on screen.
 timestamp included, and `put(id, null)` removes one that did not exist before the action. He
 undoes a misclick, not a session, so nothing about it is persisted.
 
+**Two tabs, one bucket.** Every tab of a deck holds the whole bucket in memory. It used to write
+all of it back on every save, so a tab opened earlier and left standing drew a form of untouched
+cards and, on its first write, put that old picture over everything another tab had done since.
+Two things now stop that, both without reshaping anything on disk:
+
+- *Read, merge, write.* `save()` reads the bucket fresh and lays onto it only what this tab
+  changed since it last read or wrote: the difference between a private copy of that moment
+  (`base`) and memory, key by key in `cards`, `extra`, `prefs`, `flags`, `read` and `simple`, and
+  field by field inside a record. A record this tab created is compared with `blank()`, so its
+  untouched defaults never clear a mark another tab set. Something removed here (an undo, the
+  wipe) is removed only if the other tabs left it as it was. Two tabs editing the very same field
+  is the one case that is still last-writer-wins. A bucket that cannot be read is written over,
+  exactly as before.
+- *Listen.* The shell listens for the `storage` event on the deck's key and reads the disk again
+  when a tab becomes visible; `store.reload()` takes the bucket from disk (any unwritten change of
+  its own still laid on top) and says whether anything changed, and only then is the page redrawn.
+
 **Failed writes are reported.** A full quota used to be swallowed; `onError("write", e)` now
 fires, because that is the one condition under which his answers silently stop being saved.
 
@@ -597,6 +640,6 @@ becomes the `discuss` flag, and only his own messages travel. It never writes to
 node core/selftest.js
 ```
 
-489 checks, no browser and no dependencies. Real decks are never opened for testing, because every
+524 checks, no browser and no dependencies. Real decks are never opened for testing, because every
 load writes into his real storage. `decks/_lab/` exists for that, and its two deliberate
 errors are what the deck-error screen is built against.

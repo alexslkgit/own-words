@@ -47,6 +47,10 @@
     var now = opts.now || function () { return Date.now(); };
     var data = empty();
     var lastError = null;
+    // What this tab last read from or wrote to the disk, kept as its own copy. The difference
+    // between it and `data` is exactly what this tab has done since, and that difference is
+    // all save() lays onto the bucket: see merged().
+    var base = empty();
 
     function load() {
       if (!storage || !key) return;
@@ -57,9 +61,8 @@
         var parsed = JSON.parse(text);
         if (parsed && typeof parsed === "object" && parsed.cards) {
           var was = typeof parsed.v === "number" ? parsed.v : 0;
-          data = { v: SCHEMA, cards: parsed.cards || {}, extra: parsed.extra || {},
-            prefs: parsed.prefs || {}, flags: parsed.flags || {}, read: parsed.read || {},
-            simple: parsed.simple || {} };
+          data = shaped(parsed);
+          base = shaped(JSON.parse(text));
           // The one-time wipe. A bucket written under an older number carries read sets made by
           // the old rule, and the only honest thing to do with them is throw them away: he never
           // confirmed a single one of those cards. Read sets and nothing else - his answers,
@@ -75,12 +78,88 @@
       } catch (e) { lastError = e; onError("parse", e); }
     }
 
+    function shaped(parsed) {
+      return { v: SCHEMA, cards: parsed.cards || {}, extra: parsed.extra || {},
+        prefs: parsed.prefs || {}, flags: parsed.flags || {}, read: parsed.read || {},
+        simple: parsed.simple || {} };
+    }
+
+    // ---- two tabs on one bucket ------------------------------------------------------------
+    //
+    // Every tab of a deck holds the whole bucket in memory and used to write all of it back on
+    // every save. A tab opened earlier and left standing therefore wrote its old picture over
+    // whatever another tab had done since: he closed card 01 and marked card 02 in one tab, and
+    // the next write from the other one put both back to untouched. So a save is a read, a merge
+    // and a write. The bucket on disk is read fresh, and only what THIS tab changed since it last
+    // read or wrote (the difference between `base` and `data`) is laid onto it, key by key, and
+    // inside a record field by field. Everything else on disk, written by any other tab, stays
+    // as it is. Nothing is reshaped: the result has exactly the keys and fields a bucket has.
+    var PARTS = ["cards", "extra", "prefs", "flags", "read", "simple"];
+
+    function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+    function copy(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+
+    function readDisk() {
+      try {
+        var text = storage.getItem(key);
+        if (!text) return empty();
+        var parsed = JSON.parse(text);
+        return parsed && typeof parsed === "object" && parsed.cards ? shaped(parsed) : null;
+      } catch (e) { return null; }
+    }
+
+    function merged(disk) {
+      var out = copy(disk);
+      PARTS.forEach(function (part) {
+        var was = base[part] || {}, now = data[part] || {}, there = out[part];
+        Object.keys(was).concat(Object.keys(now)).forEach(function (k) {
+          if (same(was[k], now[k])) return;
+          if (now[k] === undefined) {
+            // Removed here (an undo, a wipe): only if the other tabs left it as it was.
+            if (same(there[k], was[k])) delete there[k];
+            return;
+          }
+          if (part !== "cards" || !there[k] || typeof now[k] !== "object") { there[k] = copy(now[k]); return; }
+          // A record both sides have: only the fields this tab changed. A record this tab made
+          // is compared with a blank one, so its untouched defaults (mark: null and the rest)
+          // never overwrite a mark another tab put on the same card.
+          var from = was[k] || blank(), rec = there[k];
+          Object.keys(from).concat(Object.keys(now[k])).forEach(function (f) {
+            if (same(from[f], now[k][f])) return;
+            if (now[k][f] === undefined) delete rec[f];
+            else rec[f] = copy(now[k][f]);
+          });
+        });
+      });
+      return out;
+    }
+
     // The old engine swallowed every write failure. This one reports it, because a full
     // quota is the one condition where his answers stop being saved without a symptom.
     function save() {
       if (!storage || !key) return false;
-      try { storage.setItem(key, JSON.stringify(data)); return true; }
+      // An unreadable bucket is not merged into: it is written over, as it always was.
+      var disk = readDisk();
+      var out = disk ? merged(disk) : data;
+      var text = JSON.stringify(out);
+      data = out;
+      try { storage.setItem(key, text); }
       catch (e) { lastError = e; onError("write", e); return false; }
+      base = JSON.parse(text);
+      return true;
+    }
+
+    // Another tab wrote: take its bucket as the new picture, with anything this tab has not
+    // managed to write yet still laid on top. Says whether anything on screen can have changed.
+    function reload() {
+      if (!storage || !key) return false;
+      var disk = readDisk();
+      if (!disk) return false;
+      var out = merged(disk);
+      var moved = !same(out, data);
+      data = out;
+      base = disk;
+      return moved;
     }
 
     function get(id, r) {
@@ -102,6 +181,12 @@
     function setDraft(id, text) { return patch(id, { draft: typeof text === "string" ? text : "" }); }
 
     function setValue(id, val) { return patch(id, { val: val }); }
+
+    // The comment under a card that is not answered (reply «none»): a correction or a remark on
+    // the card itself, collected over the whole deck in one pass and sent with the form. Its own
+    // field, `note`, and not the answer's `draft`: it is not an answer, so it neither passes a
+    // gate nor counts as «written» for the queue. A record without it reads as no comment.
+    function setNote(id, text) { return patch(id, { note: typeof text === "string" ? text : "" }); }
 
     // Passing the gate. "my" is his final wording for this round; the draft stays as it is
     // so reopening the card shows what he was still typing.
@@ -187,7 +272,7 @@
       var s = get(id, r);
       if (!s) return false;
       return isText(s.my) || isText(s.draft) || s.val !== null || !!s.mark || !!s.discuss ||
-        (s.msgs && s.msgs.length > 0) || s.told === "skip";
+        (s.msgs && s.msgs.length > 0) || s.told === "skip" || isText(s.note);
     }
 
     function history(id) {
@@ -470,7 +555,7 @@
       round: round,
       schema: SCHEMA,
       get: get, rec: rec, patch: patch,
-      setDraft: setDraft, setValue: setValue, answer: answer,
+      setDraft: setDraft, setValue: setValue, setNote: setNote, answer: answer, reload: reload,
       setMark: setMark, setDiscuss: setDiscuss, addMsg: addMsg,
       see: see, lastSeen: lastSeen, isNew: isNew, asked: asked, put: put,
       touched: touched, history: history, markSent: markSent, stats: stats,

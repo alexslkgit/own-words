@@ -85,6 +85,7 @@
     card_history: "history",
     card_clar_title: "Notes",
     card_gate_veil: "the answer opens once you have answered",
+    card_note: "Comment",
     card_answer_ph: "In your own words, or a question",
     first_next_q: "next up, question %1",
     first_last_q: "this is the last question",
@@ -181,6 +182,8 @@
 
     // ---- the text the form itself is built out of ----
     send_draft_mark: "(draft, not sent) %1",
+    send_note: "Comment: %1",
+    send_hidden: "hidden",
     send_new_tag: "[new]",
     send_question: "question: %1",
     send_fresh: "%1 %2 since the last send",

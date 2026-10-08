@@ -498,6 +498,11 @@ a:hover { color: var(--acc-tx-h); }
 .qn.hid { opacity: .42; text-decoration: line-through; }
 .qn.hid:hover { opacity: .75; }
 .qn.cur.hid { opacity: .72; }
+/* Closed with ×: the same strike and fade, so a card that is dealt with reads as dealt with
+   whichever of the two buttons dealt with it; the mark's own word is on the cell's hover. */
+.qn.shut { opacity: .42; text-decoration: line-through; }
+.qn.shut:hover { opacity: .75; }
+.qn.cur.shut { opacity: .72; }
 /* A cell the slider has just brought back into the deck. An outline and not the cell's own
    border or background, because a cell already wears up to three of those - closed, current,
    new in this round - and a fourth painted over them would take a state off the screen. It

@@ -174,8 +174,13 @@
     else if (store.touched(card.id)) cls += " done";
     if (store.isNew(card)) cls += " nw";
     if (isHidden(card)) cls += " hid";
+    // Closed with × (a mark on the «done» side) is a state of its own on the cell, struck and
+    // faded like a hidden one: it used to wear only the «touched» look, which on the light
+    // theme is a white cell beside a transparent one, and he read it as no change at all.
+    if (markSide(card.id) === "done") cls += " shut";
     if (wIn && wIn[card.id]) cls += " w-in";
-    return { cls: cls, discuss: hasWords(card.id) };
+    var m = model.markById[markOf(card.id)];
+    return { cls: cls, discuss: hasWords(card.id), mark: m ? m.label : "" };
   }
 
   // ---- what is still in the queue ------------------------------------------------------
@@ -234,7 +239,7 @@
   // there is no separate flag to forget to raise and no flag to leave raised over an empty box.
   function hasWords(id) {
     var r = store.get(id);
-    return !!(r && ((r.my && r.my.trim()) || (r.msgs && r.msgs.length)));
+    return !!(r && ((r.my && r.my.trim()) || (r.msgs && r.msgs.length) || (r.note && r.note.trim())));
   }
 
   function nextUntouched() {
@@ -702,6 +707,8 @@
         var index = model.cards.indexOf(card);
         var s = cardState(card, index);
         var chip = el("button", s.cls, pad(index + 1));
+        // Two struck cells can mean × or «reread»; the mark's own word on hover tells which.
+        if (s.mark) chip.title = s.mark;
         if (s.discuss) add(chip, el("div", "tdot"));
         chip.addEventListener("click", function () { go(index); });
         add(wrap, chip);
@@ -1562,12 +1569,34 @@
     add(box, area);
     if (isFirst()) {
       // Its own inset, because the frame has none to lend it any more.
-      var foot = st(el("div", "fx ac jb none"), "margin: 2px 20px 12px;");
+      // A quarter of its ink, in both themes: he dictates into the box and a line of text
+      // under it pulled his eye every time. Kept, because on a first open it is the only place
+      // that says nothing leaves before the form is copied.
+      var foot = st(el("div", "fx ac jb none"), "margin: 2px 20px 12px; opacity: .25;");
       var nextCard = cur + 1 < model.cards.length ? S("first_next_q", pad(cur + 2)) : S("first_last_q");
       add(foot, el("div", "lbl", S("first_nowhere")), el("div", "lbl", nextCard));
       add(box, foot);
     }
     return box;
+  }
+
+  // A card that takes no answer (reply «none») still takes a comment: he goes through the whole
+  // deck in one pass, writes a correction or a remark under any card, and the form carries them
+  // all back so the deck can be rewritten in one go. The quiet box of «anything else» on the
+  // form, not the answer's field: it is not an answer, and the class `field` is what the page
+  // puts the cursor into on every card, which would swallow the single-letter keys here.
+  function noteField(card) {
+    var box = st(el("div", "tfq fx col none cnote"), "margin-top: 18px; padding: 10px 16px;");
+    add(box, st(el("div", "lbl", S("card_note")), "margin-bottom: 4px;"));
+    var area = el("textarea", "bd14");
+    st(area, "height: 46px; border: 0; background: transparent; outline: none; resize: none;" +
+      " font: inherit; font-size: 14px; line-height: 1.6; color: var(--bd-tx);");
+    area.value = store.rec(card.id).note || "";
+    area.addEventListener("input", function () {
+      store.setNote(card.id, area.value);
+      paintCounts();
+    });
+    return add(box, area);
   }
 
   function pickField(card) {
@@ -2050,6 +2079,7 @@
     // end of the scroll. It paints the card's own background: the body's text passes under it.
     var foot = st(el("div", "fx col none cfoot"), "");
     if (card.reply.mode === "text") add(foot, textField(card));
+    if (card.reply.mode === "none") add(foot, noteField(card));
 
     add(foot, st(el("div", "rule none"), "margin-top: 16px;"));
 
@@ -2237,6 +2267,22 @@
 
   // A selection inside the answer is a question about marking it; see selBar().
   document.addEventListener("selectionchange", function () { if (model) selBar(); });
+
+  // Another tab of the same deck wrote. The store takes the new bucket (its own saves already
+  // merge rather than overwrite, see store.save()), and the page is redrawn from it, so the
+  // rail, the counts and the form in this tab are never a picture of an older moment. Coming
+  // back to a tab reads the disk again too, for the browser that held the event back meanwhile.
+  function fromOtherTab() {
+    if (model && store && store.reload()) render();
+  }
+  if (window.addEventListener) {
+    window.addEventListener("storage", function (e) {
+      if (model && (e.key === model.key || e.key === null)) fromOtherTab();
+    });
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) fromOtherTab();
+  });
 
   // ---- a deck the reader brought himself ------------------------------------------------
   //

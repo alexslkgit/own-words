@@ -45,10 +45,14 @@
   // there to read the reply first, not to say he failed the card, and the card never leaves the
   // queue for it either - see store.reread(). The flag is still on the record, so nothing is
   // lost; it is only this form that does not claim something he did not mean.
-  function tags(model, rec, wrote) {
+  //
+  // A card the queue is not offering him right now («reread» over nothing written) says so
+  // beside the mark: the cell in the rail is struck through, and the form says the same thing.
+  function tags(model, rec, wrote, hidden) {
     var out = [];
     var m = rec.mark ? model.markById[rec.mark] : null;
     if (m && !(m.side === "mine" && wrote)) out.push(m.label);
+    if (hidden) out.push(S("send_hidden"));
     return out.length ? " [" + out.join(" · ") + "]" : "";
   }
 
@@ -68,9 +72,13 @@
       var msgs = (rec.msgs || []).map(function (m) { return m.t; });
       asked += msgs.length;
 
-      var lines = [num + " \u00b7 " + card.q + tags(model, rec, store.wrote(card.id)) +
+      var mark = rec.mark ? model.markById[rec.mark] : null;
+      var lines = [num + " \u00b7 " + card.q +
+        tags(model, rec, store.wrote(card.id), store.hidden(card.id, mark ? mark.side : null)) +
         (rec.sent !== store.round ? " " + S("send_new_tag") : "")];
       if (mine) lines.push(indent(mine));
+      // The comment on a card that takes no answer: see store.setNote().
+      if (rec.note && rec.note.trim()) lines.push(indent(S("send_note", rec.note.trim())));
       msgs.forEach(function (t) { lines.push(indent(S("send_question", t))); });
 
       if (!mine && rec.told === "skip") opened.push(lines.join("\n"));
