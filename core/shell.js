@@ -2272,9 +2272,22 @@
   // merge rather than overwrite, see store.save()), and the page is redrawn from it, so the
   // rail, the counts and the form in this tab are never a picture of an older moment. Coming
   // back to a tab reads the disk again too, for the browser that held the event back meanwhile.
-  function fromOtherTab() {
-    if (model && store && store.reload()) render();
+  // Never redraw under a field he is typing or dictating into: the redraw replaces the
+  // element and a dictation app's paste lands nowhere. Catch up once the field is left.
+  var behind = false;
+  function typing() {
+    var el = document.activeElement;
+    return !!el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT" || el.isContentEditable);
   }
+  function fromOtherTab() {
+    if (!model || !store) return;
+    if (typing()) { behind = true; return; }
+    if (store.reload()) render();
+  }
+  document.addEventListener("focusout", function () {
+    if (!behind) return;
+    setTimeout(function () { if (!typing()) { behind = false; fromOtherTab(); } }, 0);
+  });
   if (window.addEventListener) {
     window.addEventListener("storage", function (e) {
       if (model && (e.key === model.key || e.key === null)) fromOtherTab();
