@@ -1,5 +1,7 @@
 # own-words-mcp
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-alexslkgit-own-words-ee4f46a8/badge.svg)](https://www.tensorblock.co/mcp/servers/github-alexslkgit-own-words-ee4f46a8)
+
 A stateless remote MCP server, deployed as a Cloudflare Worker, that wraps the own-words
 study-deck tool. It exposes one tool, `create_deck`, which validates a deck JSON object
 and returns the shareable link (`deck.html#d=<packed>`) plus the card count. There is no
